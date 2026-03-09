@@ -46,6 +46,13 @@ local Config = {
     OptimizerEnabled = false,
     DropKey = Enum.KeyCode.Unknown,
     SnapDownKey = Enum.KeyCode.Unknown,
+    -- Positions des boutons flottants (sauvegardées)
+    FloatBtnPos    = {xs=0,   xo=6,    ys=0.55, yo=0},
+    AutoProtBtnPos = {xs=0,   xo=6,    ys=0.63, yo=0},
+    AutoRightBtnPos= {xs=1,   xo=-126, ys=0.55, yo=0},
+    AutoLeftBtnPos = {xs=1,   xo=-126, ys=0.63, yo=0},
+    SnapDownBtnPos = {xs=0,   xo=6,    ys=0.71, yo=0},
+    DropBtnPos     = {xs=1,   xo=-126, ys=0.71, yo=0},
 }
 
 local CONFIG_FILE = "44SDuelsMoonHub.json"
@@ -70,6 +77,12 @@ local function SaveConfig()
             OptimizerEnabled=Config.OptimizerEnabled,
             DropKey=Config.DropKey.Name,
             SnapDownKey=Config.SnapDownKey.Name,
+            FloatBtnPos=Config.FloatBtnPos,
+            AutoProtBtnPos=Config.AutoProtBtnPos,
+            AutoRightBtnPos=Config.AutoRightBtnPos,
+            AutoLeftBtnPos=Config.AutoLeftBtnPos,
+            SnapDownBtnPos=Config.SnapDownBtnPos,
+            DropBtnPos=Config.DropBtnPos,
         }
         writefile(CONFIG_FILE, HttpService:JSONEncode(data))
     end)
@@ -108,6 +121,12 @@ local function LoadConfig()
         if data.MedusaVisualizerEnabled~=nil then Config.MedusaVisualizerEnabled=data.MedusaVisualizerEnabled end
         if data.DropKey then Config.DropKey=Enum.KeyCode[data.DropKey] or Config.DropKey end
         if data.SnapDownKey then Config.SnapDownKey=Enum.KeyCode[data.SnapDownKey] or Config.SnapDownKey end
+        if data.FloatBtnPos     then Config.FloatBtnPos=data.FloatBtnPos end
+        if data.AutoProtBtnPos  then Config.AutoProtBtnPos=data.AutoProtBtnPos end
+        if data.AutoRightBtnPos then Config.AutoRightBtnPos=data.AutoRightBtnPos end
+        if data.AutoLeftBtnPos  then Config.AutoLeftBtnPos=data.AutoLeftBtnPos end
+        if data.SnapDownBtnPos  then Config.SnapDownBtnPos=data.SnapDownBtnPos end
+        if data.DropBtnPos      then Config.DropBtnPos=data.DropBtnPos end
     end)
 end
 
@@ -400,10 +419,11 @@ local function StartInfiniteJump()
     if InfiniteJumpConnection then return end
     local inputConn = UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
+        -- Infinite Jump normal (PC : Space)
         if Config.InfiniteJumpEnabled and inp.KeyCode == Enum.KeyCode.Space then
             spacePressed = true
         end
-        -- Snap Down intégré dans l'infinite jump aussi
+        -- Snap Down intégré
         if Config.SnapDownKey ~= Enum.KeyCode.Unknown and inp.KeyCode == Config.SnapDownKey then
             DoSnapDown()
         end
@@ -412,16 +432,27 @@ local function StartInfiniteJump()
         if gpe then return end
         if inp.KeyCode == Enum.KeyCode.Space then spacePressed = false end
     end)
+    -- Mobile : JumpRequest déclenché par le bouton Jump Roblox sur téléphone
+    local mobileJumping = false
+    local jumpReqConn = UserInputService.JumpRequest:Connect(function()
+        if not Config.InfiniteJumpEnabled then return end
+        mobileJumping = true
+        task.delay(0.4, function() mobileJumping = false end)
+    end)
+    -- Fonction originale : une impulsion par frame en Freefall, JumpPower réduit à 75%
     InfiniteJumpConnection = RunService.Heartbeat:Connect(function()
         if not Config.InfiniteJumpEnabled then return end
         local hrp = GetRootPart() local hum = GetHumanoid()
         if not hrp or not hum then return end
-        if spacePressed and hum:GetState() == Enum.HumanoidStateType.Freefall then
-            hrp.Velocity = Vector3.new(hrp.Velocity.X, hum.JumpPower, hrp.Velocity.Z)
+        if hum:GetState() == Enum.HumanoidStateType.Freefall then
+            if spacePressed or mobileJumping then
+                hrp.Velocity = Vector3.new(hrp.Velocity.X, hum.JumpPower * 0.75, hrp.Velocity.Z)
+            end
         end
     end)
     table.insert(Connections, inputConn)
     table.insert(Connections, inputEndConn)
+    table.insert(Connections, jumpReqConn)
     table.insert(Connections, InfiniteJumpConnection)
 end
 
@@ -1325,8 +1356,9 @@ local function MakeSlider(parent,text,minV,maxV,defV,yPos,cb)
     end
     local drag=false
     sb.MouseButton1Down:Connect(function() drag=true end)
-    UserInputService.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=false end end)
-    UserInputService.InputChanged:Connect(function(i) if drag and i.UserInputType==Enum.UserInputType.MouseMovement then UpdDrag(minV+(maxV-minV)*math.clamp((i.Position.X-track.AbsolutePosition.X)/track.AbsoluteSize.X,0,1)) end end)
+    sb.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then drag=true end end)
+    UserInputService.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then drag=false end end)
+    UserInputService.InputChanged:Connect(function(i) if drag and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then UpdDrag(minV+(maxV-minV)*math.clamp((i.Position.X-track.AbsolutePosition.X)/track.AbsoluteSize.X,0,1)) end end)
     valBox.FocusLost:Connect(function()
         local n=tonumber(valBox.Text)
         if n then UpdText(n) else valBox.Text=tostring(defV) end
@@ -1351,10 +1383,12 @@ local function MakeSubGui(title,buildFn)
     local cBtn=Instance.new("TextButton",topbar) cBtn.Size=UDim2.new(0,24,0,24) cBtn.Position=UDim2.new(1,-28,0.5,-12) cBtn.BackgroundColor3=Color3.fromRGB(40,40,40) cBtn.BorderSizePixel=0 cBtn.Text="✕" cBtn.TextColor3=Color3.fromRGB(180,180,180) cBtn.TextSize=11 cBtn.Font=Enum.Font.GothamBold cBtn.ZIndex=103
     Instance.new("UICorner",cBtn).CornerRadius=UDim.new(1,0)
     local sdStart,sdPos=nil,nil
-    topbar.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then sdStart=i.Position sdPos=panel.Position end end)
-    topbar.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then sdStart=nil end end)
+    local function sdIsValid(t) return t==Enum.UserInputType.MouseButton1 or t==Enum.UserInputType.Touch end
+    local function sdIsMoved(t) return t==Enum.UserInputType.MouseMovement or t==Enum.UserInputType.Touch end
+    topbar.InputBegan:Connect(function(i) if sdIsValid(i.UserInputType) then sdStart=i.Position sdPos=panel.Position end end)
+    topbar.InputEnded:Connect(function(i) if sdIsValid(i.UserInputType) then sdStart=nil end end)
     UserInputService.InputChanged:Connect(function(i)
-        if sdStart and i.UserInputType==Enum.UserInputType.MouseMovement then
+        if sdStart and sdIsMoved(i.UserInputType) then
             local d=i.Position-sdStart panel.Position=UDim2.new(sdPos.X.Scale,sdPos.X.Offset+d.X,sdPos.Y.Scale,sdPos.Y.Offset+d.Y)
         end
     end)
@@ -1521,14 +1555,16 @@ MinBtn.MouseButton1Click:Connect(function()
 end)
 
 local dragStart,startPos
+local function mainIsValid(t) return t==Enum.UserInputType.MouseButton1 or t==Enum.UserInputType.Touch end
+local function mainIsMoved(t) return t==Enum.UserInputType.MouseMovement or t==Enum.UserInputType.Touch end
 TopBar.InputBegan:Connect(function(inp)
-    if inp.UserInputType==Enum.UserInputType.MouseButton1 then dragStart=inp.Position startPos=MainFrame.Position end
+    if mainIsValid(inp.UserInputType) then dragStart=inp.Position startPos=MainFrame.Position end
 end)
 TopBar.InputEnded:Connect(function(inp)
-    if inp.UserInputType==Enum.UserInputType.MouseButton1 then dragStart=nil end
+    if mainIsValid(inp.UserInputType) then dragStart=nil end
 end)
 UserInputService.InputChanged:Connect(function(inp)
-    if dragStart and inp.UserInputType==Enum.UserInputType.MouseMovement then
+    if dragStart and mainIsMoved(inp.UserInputType) then
         local d=inp.Position-dragStart MainFrame.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
     end
 end)
@@ -1724,9 +1760,14 @@ task.wait(1) UpdateSpamBatFromModes()
 -- ============================================================
 local FloatingBtnRegistry = {}
 
-local function MakeFloatingBtn(label, initState, posXScale, posXOffset, posYScale, posYOffset, initKey, onSaveKey, onToggle)
+local function MakeFloatingBtn(label, initState, posXScale, posXOffset, posYScale, posYOffset, initKey, onSaveKey, onToggle, configPosKey)
     local btn = Instance.new("TextButton", ScreenGui)
     btn.Size = UDim2.new(0, 95, 0, 32)
+    -- Utiliser la position sauvegardée si elle existe
+    local savedPos = configPosKey and Config[configPosKey]
+    if savedPos then
+        posXScale=savedPos.xs posXOffset=savedPos.xo posYScale=savedPos.ys posYOffset=savedPos.yo
+    end
     btn.Position = UDim2.new(posXScale, posXOffset, posYScale, posYOffset)
     btn.BackgroundColor3 = initState and Color3.fromRGB(255,255,255) or Color3.fromRGB(0,0,0)
     btn.BorderSizePixel = 0
@@ -1742,7 +1783,9 @@ local function MakeFloatingBtn(label, initState, posXScale, posXOffset, posYScal
 
     local keyBtn = Instance.new("TextButton", ScreenGui)
     keyBtn.Size = UDim2.new(0, 26, 0, 32)
-    keyBtn.Position = UDim2.new(posXScale, posXOffset + 95 + 4, posYScale, posYOffset)
+    -- Côté droit (scale=1): keyBtn à gauche du btn | Côté gauche (scale=0): keyBtn à droite
+    local keyXOffset = posXScale == 1 and (posXOffset - 26 - 4) or (posXOffset + 95 + 4)
+    keyBtn.Position = UDim2.new(posXScale, keyXOffset, posYScale, posYOffset)
     keyBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     keyBtn.BorderSizePixel = 0
     keyBtn.Text = (initKey and initKey ~= Enum.KeyCode.Unknown) and initKey.Name or "_"
@@ -1761,32 +1804,44 @@ local function MakeFloatingBtn(label, initState, posXScale, posXOffset, posYScal
     end
 
     local mouseHeld, dragStart, dragPos, isDragging = false, nil, nil, false
+    local function fbIsValid(t) return t==Enum.UserInputType.MouseButton1 or t==Enum.UserInputType.Touch end
+    local function fbIsMoved(t) return t==Enum.UserInputType.MouseMovement or t==Enum.UserInputType.Touch end
     btn.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        if fbIsValid(inp.UserInputType) then
             mouseHeld = true dragStart = inp.Position dragPos = btn.Position isDragging = false
         end
     end)
     btn.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        if fbIsValid(inp.UserInputType) then
             if not isDragging then
                 setVisual(not isOn)
                 if onToggle then onToggle(isOn) end
+            end
+            if isDragging and configPosKey then
+                -- Sauvegarder la nouvelle position
+                Config[configPosKey] = {xs=btn.Position.X.Scale, xo=btn.Position.X.Offset, ys=btn.Position.Y.Scale, yo=btn.Position.Y.Offset}
+                SaveConfig()
             end
             mouseHeld = false dragStart = nil isDragging = false
         end
     end)
     UserInputService.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        if fbIsValid(inp.UserInputType) then
+            if isDragging and configPosKey then
+                Config[configPosKey] = {xs=btn.Position.X.Scale, xo=btn.Position.X.Offset, ys=btn.Position.Y.Scale, yo=btn.Position.Y.Offset}
+                SaveConfig()
+            end
             mouseHeld = false dragStart = nil isDragging = false
         end
     end)
     UserInputService.InputChanged:Connect(function(inp)
-        if mouseHeld and dragStart and inp.UserInputType == Enum.UserInputType.MouseMovement then
+        if mouseHeld and dragStart and fbIsMoved(inp.UserInputType) then
             local delta = inp.Position - dragStart
-            if delta.Magnitude > 20 then
+            if delta.Magnitude > 5 then
                 isDragging = true
                 btn.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset+delta.X, dragPos.Y.Scale, dragPos.Y.Offset+delta.Y)
-                keyBtn.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset+delta.X+95+4, dragPos.Y.Scale, dragPos.Y.Offset+delta.Y)
+                local kOff = posXScale == 1 and (dragPos.X.Offset+delta.X - 26 - 4) or (dragPos.X.Offset+delta.X+95+4)
+                keyBtn.Position = UDim2.new(dragPos.X.Scale, kOff, dragPos.Y.Scale, dragPos.Y.Offset+delta.Y)
             end
         end
     end)
@@ -1842,11 +1897,12 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
     if gpe then return end
 end)
 
--- Boutons flottants (labels inversés comme dans l'original)
-local setFloatVisual    = MakeFloatingBtn("Float",       Config.FloatEnabled,       1, -230, 0, 320, Config.FloatKey,      function(k) Config.FloatKey=k end,      function(v) Config.FloatEnabled=v if v then StartFloat() else StopFloat() end if FloatFn then FloatFn(v) end SaveConfig() end)
-local setAutoProtVisual = MakeFloatingBtn("Auto Protect",Config.AutoProtectEnabled, 1, -230, 0, 358, Config.AutoProtectKey, function(k) Config.AutoProtectKey=k end, function(v) Config.AutoProtectEnabled=v if v then StartAutoProtect() else StopAutoProtect() end if AutoProtectFn then AutoProtectFn(v) end SaveConfig() end)
-local setAutoLeftVisual = MakeFloatingBtn("Auto Right",  Config.AutoRight,          0, 160,  0, 320, Config.AutoRightKey,  function(k) Config.AutoRightKey=k end,  function(v) ToggleAutoRight(v) if AutoRightToggle then AutoRightToggle(v) end end)
-local setAutoRightVisual= MakeFloatingBtn("Auto Left",   Config.AutoLeft,           0, 160,  0, 358, Config.AutoLeftKey,   function(k) Config.AutoLeftKey=k end,   function(v) ToggleAutoLeft(v) if AutoLeftToggle then AutoLeftToggle(v) end end)
+-- Boutons flottants - BAS GAUCHE et BAS DROITE visibles sur mobile
+-- Espacés de 40px verticalement, commencent à 55% de l'écran
+local setFloatVisual    = MakeFloatingBtn("Float",       Config.FloatEnabled,       0, 6,   0.55, 0, Config.FloatKey,      function(k) Config.FloatKey=k end,      function(v) Config.FloatEnabled=v if v then StartFloat() else StopFloat() end if FloatFn then FloatFn(v) end SaveConfig() end, "FloatBtnPos")
+local setAutoProtVisual = MakeFloatingBtn("Auto Protect",Config.AutoProtectEnabled, 0, 6,   0.63, 0, Config.AutoProtectKey, function(k) Config.AutoProtectKey=k end, function(v) Config.AutoProtectEnabled=v if v then StartAutoProtect() else StopAutoProtect() end if AutoProtectFn then AutoProtectFn(v) end SaveConfig() end, "AutoProtBtnPos")
+local setAutoLeftVisual = MakeFloatingBtn("Auto Right",  Config.AutoRight,          1, -126,0.55, 0, Config.AutoRightKey,  function(k) Config.AutoRightKey=k end,  function(v) ToggleAutoRight(v) if AutoRightToggle then AutoRightToggle(v) end end, "AutoRightBtnPos")
+local setAutoRightVisual= MakeFloatingBtn("Auto Left",   Config.AutoLeft,           1, -126,0.63, 0, Config.AutoLeftKey,   function(k) Config.AutoLeftKey=k end,   function(v) ToggleAutoLeft(v) if AutoLeftToggle then AutoLeftToggle(v) end end, "AutoLeftBtnPos")
 
 -- ============================================================
 -- BOUTON FLOTTANT SNAP DOWN
@@ -1854,7 +1910,7 @@ local setAutoRightVisual= MakeFloatingBtn("Auto Left",   Config.AutoLeft,       
 local setSnapDownVisual = MakeFloatingBtn(
     "Snap Down",
     false,
-    0, 160, 0, 396,
+    0, 6,  0.71, 0,
     Config.SnapDownKey,
     function(k) Config.SnapDownKey = k SaveConfig() end,
     function(v)
@@ -1865,6 +1921,7 @@ local setSnapDownVisual = MakeFloatingBtn(
             if setSnapDownVisual then setSnapDownVisual(false) end
         end)
     end
+    , "SnapDownBtnPos"
 )
 
 -- ============================================================
@@ -1872,7 +1929,10 @@ local setSnapDownVisual = MakeFloatingBtn(
 -- ============================================================
 local DropButton = Instance.new("TextButton", ScreenGui)
 DropButton.Size = UDim2.new(0, 95, 0, 32)
-DropButton.Position = UDim2.new(1, -230, 0, 396)
+do
+    local dp = Config.DropBtnPos
+    DropButton.Position = UDim2.new(dp.xs, dp.xo, dp.ys, dp.yo)
+end
 DropButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 DropButton.BackgroundTransparency = 0
 DropButton.BorderSizePixel = 0
@@ -1888,7 +1948,10 @@ Instance.new("UICorner", DropButton).CornerRadius = UDim.new(0, 6)
 
 local DropKeyBtn = Instance.new("TextButton", ScreenGui)
 DropKeyBtn.Size = UDim2.new(0, 26, 0, 32)
-DropKeyBtn.Position = UDim2.new(1, -230+95+4, 0, 396)
+do
+    local dp = Config.DropBtnPos
+    DropKeyBtn.Position = UDim2.new(dp.xs, dp.xo - 26 - 4, dp.ys, dp.yo)
+end
 DropKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 DropKeyBtn.BorderSizePixel = 0
 DropKeyBtn.Text = Config.DropKey ~= Enum.KeyCode.Unknown and Config.DropKey.Name or "_"
@@ -1947,8 +2010,10 @@ end)
 
 local dropMouseHeld = false
 local dropDragStart, dropDragPos, dropIsDragging = nil, nil, false
+local function dropIsValid(t) return t==Enum.UserInputType.MouseButton1 or t==Enum.UserInputType.Touch end
+local function dropIsMoved(t) return t==Enum.UserInputType.MouseMovement or t==Enum.UserInputType.Touch end
 DropButton.InputBegan:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+    if dropIsValid(inp.UserInputType) then
         dropMouseHeld = true
         dropDragStart = inp.Position
         dropDragPos = DropButton.Position
@@ -1956,9 +2021,12 @@ DropButton.InputBegan:Connect(function(inp)
     end
 end)
 DropButton.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+    if dropIsValid(inp.UserInputType) then
         if not dropIsDragging then
             task.spawn(DropBrainrot)
+        else
+            Config.DropBtnPos = {xs=DropButton.Position.X.Scale, xo=DropButton.Position.X.Offset, ys=DropButton.Position.Y.Scale, yo=DropButton.Position.Y.Offset}
+            SaveConfig()
         end
         dropMouseHeld = false
         dropDragStart = nil
@@ -1966,16 +2034,16 @@ DropButton.InputEnded:Connect(function(inp)
     end
 end)
 UserInputService.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+    if dropIsValid(inp.UserInputType) then
         dropMouseHeld = false
         dropDragStart = nil
         dropIsDragging = false
     end
 end)
 UserInputService.InputChanged:Connect(function(inp)
-    if dropMouseHeld and dropDragStart and inp.UserInputType == Enum.UserInputType.MouseMovement then
+    if dropMouseHeld and dropDragStart and dropIsMoved(inp.UserInputType) then
         local delta = inp.Position - dropDragStart
-        if delta.Magnitude > 20 then
+        if delta.Magnitude > 5 then
             dropIsDragging = true
             DropButton.Position = UDim2.new(
                 dropDragPos.X.Scale,
@@ -1985,7 +2053,7 @@ UserInputService.InputChanged:Connect(function(inp)
             )
             DropKeyBtn.Position = UDim2.new(
                 dropDragPos.X.Scale,
-                dropDragPos.X.Offset + delta.X + 95 + 4,
+                dropDragPos.X.Offset + delta.X - 26 - 4,
                 dropDragPos.Y.Scale,
                 dropDragPos.Y.Offset + delta.Y
             )
